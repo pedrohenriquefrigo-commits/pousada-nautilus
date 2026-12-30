@@ -78,33 +78,32 @@
   // ---------- banco online ----------
   let ses = null;
   if (ON) {
-    const SK = 'nautilus-sessao', base = CFG.url.replace(/\/+$/, '');
-    try { ses = JSON.parse(localStorage.getItem(SK)); } catch {}
-    const keep = s => { ses = s; try { s ? localStorage.setItem(SK, JSON.stringify(s)) : localStorage.removeItem(SK); } catch {} };
-    const raw = async (path, { method = 'GET', body, token, prefer } = {}) => {
+    const SK = 'nautilus-equipe', base = CFG.url.replace(/\/+$/, '');
+    const chaveDe = t => (/(?:^|#)equipe-([A-Za-z0-9]{24,64})$/.exec(String(t).trim()) || [])[1];
+    const keep = k => { ses = k || null; try { k ? localStorage.setItem(SK, k) : localStorage.removeItem(SK); } catch {} };
+    try { ses = localStorage.getItem(SK); } catch {}
+    // link da equipe: guarda o acesso neste aparelho e tira a chave do endereço
+    { const k = chaveDe(location.hash); if (k) { keep(k); history.replaceState(null, '', '#painel'); } }
+    const raw = async (path, { method = 'GET', body, prefer, chave = ses } = {}) => {
       let res;
       try {
         res = await fetch(base + path, { method, cache: 'no-store', signal: AbortSignal.timeout(15000), body: body && JSON.stringify(body),
-          headers: { apikey: CFG.chave, ...(token || !CFG.chave.startsWith('sb_') ? { Authorization: 'Bearer ' + (token || CFG.chave) } : {}), 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) } });
+          headers: { apikey: CFG.chave, ...(CFG.chave.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + CFG.chave }), ...(chave ? { 'x-equipe': chave } : {}), 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) } });
       } catch { throw { code: 'unavailable' }; }
       const t = await res.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch {}
       if (!res.ok) throw { code: res.status >= 500 || res.status === 429 ? 'unavailable' : 'invalid_argument', status: res.status, message: j?.message || j?.msg || j?.error_description };
       return j;
     };
-    const auth = (type, body) => raw('/auth/v1/token?grant_type=' + type, { method: 'POST', body })
-      .then(j => keep({ a: j.access_token, r: j.refresh_token, e: Date.now() + (j.expires_in - 60) * 1000 }));
-    let ref = null;
-    const api = async (path, o) => {
-      if (ses && ses.e < Date.now()) {
-        ref ||= auth('refresh_token', { refresh_token: ses.r }).finally(() => { ref = null; });
-        try { await ref; } catch (e) { if (e.code !== 'unavailable') { keep(null); location.reload(); } throw e; }
-      }
-      return raw(path, { ...o, token: ses?.a });
-    };
+    const api = raw;
     const rpc = (f, body = {}) => api('/rest/v1/rpc/' + f, { method: 'POST', body });
     const ALL = ['orders', 'closings', 'rooms', 'items', 'users'];
     const pend = new Map(); let since = '1970-01-01T00:00:00Z', timer = 0, run = null;
+    let conferido = false;
     const pull = async () => {
+      if (ses && !conferido) {
+        if (!await rpc('is_staff')) { keep(null); location.hash = 'inicio'; location.reload(); return; }
+        conferido = true;
+      }
       if (ses) {
         // só o que mudou; volta 10 s para não perder gravações simultâneas
         const from = new Date(Math.max(0, Date.parse(since) - 10000)).toISOString(), next = {}, seen = new Set(); let max = since;
@@ -147,27 +146,31 @@
     };
     db = { collection: c => query(c), doc: p => { const [c, id] = p.split('/'); return { set: d => put(c, id, d), delete: () => put(c, id, null) }; } };
     tick();
-    // entrada da equipe: a pessoa digita só o usuário; por dentro ele vira um endereço interno, que não recebe e-mail
-    const login = u => { u = u.trim().toLowerCase(); return u.includes('@') ? u : u + '@nautilus.internal'; };
+    addEventListener('hashchange', () => { if (chaveDe(location.hash)) location.reload(); });
+    // acesso da equipe: por link, sem usuário nem senha
     addEventListener('DOMContentLoaded', () => {
       if (ses) {
-        const s = document.createElement('section'); s.innerHTML = '<h2>Acesso da equipe</h2><div class="act"><button type="button">Sair deste aparelho</button></div>';
-        s.querySelector('button').onclick = () => { raw('/auth/v1/logout?scope=local', { method: 'POST', token: ses.a }).catch(() => {}); keep(null); location.hash = 'inicio'; location.reload(); };
+        const s = document.createElement('section'), link = location.href.split('#')[0] + '#equipe-' + ses;
+        s.innerHTML = '<h2>Acesso da equipe</h2><p class="soft">Quem abre o link da equipe entra direto no painel, sem senha. Mande só para quem trabalha aqui.</p><div class="act"><button type="button">Copiar link da equipe</button><button type="button">Sair deste aparelho</button></div><p role="status"></p>';
+        const [c, x] = s.querySelectorAll('button'), m = s.querySelector('[role=status]');
+        c.onclick = () => navigator.clipboard.writeText(link).then(() => { m.textContent = 'Link copiado.'; }, () => { m.textContent = link; m.style.overflowWrap = 'anywhere'; });
+        x.onclick = () => { keep(null); location.hash = 'inicio'; location.reload(); };
         document.getElementById('ajustes').append(s); return;
       }
       const b = document.createElement('button'); b.className = 'q'; b.id = 'entrar'; b.textContent = 'Equipe'; b.style.cssText = 'align-self:flex-end;margin-top:12px';
       document.getElementById('inicio').append(b);
       const d = document.createElement('dialog');
-      d.innerHTML = '<form style="display:grid;gap:10px"><div class="dh"><h2>Entrar como equipe</h2><button type="button" id="lgX">Voltar</button></div><label for="lgE">Usuário</label><input id="lgE" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required><label for="lgP">Senha</label><input id="lgP" type="password" autocomplete="current-password" required><p id="lgM" role="alert"></p><button class="go big">Entrar</button></form>';
+      d.innerHTML = '<form style="display:grid;gap:10px"><div class="dh"><h2>Área da equipe</h2><button type="button" id="lgX">Voltar</button></div><p>Abra o link da equipe neste aparelho uma vez, e ele fica liberado. Se preferir, cole o link aqui.</p><label for="lgE">Link da equipe</label><input id="lgE" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required><p id="lgM" role="alert"></p><button class="go big">Entrar</button></form>';
       document.body.append(d); const $ = i => document.getElementById(i);
       b.onclick = () => d.showModal(); $('lgX').onclick = () => d.close();
       d.querySelector('form').onsubmit = async e => {
-        e.preventDefault(); $('lgM').textContent = 'Entrando…';
+        e.preventDefault(); const k = chaveDe($('lgE').value);
+        if (!k) { $('lgM').textContent = 'Este não é o link da equipe.'; return; }
+        $('lgM').textContent = 'Conferindo…';
         try {
-          await auth('password', { email: login($('lgE').value), password: $('lgP').value });
-          if (!await rpc('is_staff')) { keep(null); $('lgM').textContent = 'Este usuário não está na lista da equipe.'; return; }
-          location.hash = 'painel'; location.reload();
-        } catch (x) { keep(null); $('lgM').textContent = x.code === 'unavailable' ? 'Sem conexão. Tente de novo.' : 'Usuário ou senha incorretos.'; }
+          if (!await raw('/rest/v1/rpc/is_staff', { method: 'POST', body: {}, chave: k })) { $('lgM').textContent = 'Este link não vale mais.'; return; }
+          keep(k); location.hash = 'painel'; location.reload();
+        } catch { $('lgM').textContent = 'Sem conexão. Tente de novo.'; }
       };
     });
   }

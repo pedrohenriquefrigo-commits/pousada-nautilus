@@ -21,11 +21,11 @@ O reconhecimento de voz usa o serviço do navegador e precisa de internet. O car
 ## Banco online (pedidos em todos os aparelhos)
 
 1. No Supabase, crie um projeto, abra o **SQL Editor** e rode `banco.sql` inteiro.
-2. Em **Authentication**, desative o cadastro aberto e crie o usuário da equipe com o e-mail interno `usuario@nautilus.internal`, uma senha forte e **Auto Confirm User** marcado. No app, a equipe digita só o `usuario`.
-3. No SQL Editor: `insert into public.staff(email) values ('usuario@nautilus.internal');`
+2. No SQL Editor, crie a chave da equipe (24 a 64 letras e números, sorteados): `insert into public.staff_key values (true, encode(sha256(convert_to('SUA-CHAVE','utf8')),'hex')) on conflict (id) do update set hash = excluded.hash;`
+3. O link da equipe é o endereço do app seguido de `#equipe-SUA-CHAVE`. Quem tem esse link entra no painel, então não publique em lugar nenhum. Para cancelar o link, rode o passo 2 com outra chave.
 4. Copie a URL do projeto e a chave pública (publishable ou anon) para `config.js`. **Nunca** use a chave secreta (service_role): este arquivo é público.
 
-O hóspede só consegue ver o cardápio e enviar pedidos. O painel, as boletas e o fechamento exigem o login da equipe. Os preços são conferidos no banco.
+O hóspede só consegue ver o cardápio e enviar pedidos. O painel, as boletas e o fechamento exigem o link da equipe. Os preços são conferidos no banco.
 
 Com `config.js` vazio, os pedidos ficam só no próprio aparelho.
 

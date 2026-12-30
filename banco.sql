@@ -7,7 +7,7 @@ create table if not exists public.docs (
   primary key (col, id));
 create index if not exists docs_updated on public.docs (updated_at);
 create table if not exists public.menu (id text primary key, name text not null, price numeric not null, opts text[]);
-create table if not exists public.staff (email text primary key);
+create table if not exists public.staff_key (id boolean primary key default true check (id), hash text not null); -- só o resumo da chave
 
 insert into public.menu (id, name, price, opts) values
   ('fritas','Fritas',40,null),
@@ -46,18 +46,17 @@ drop trigger if exists docs_touch on public.docs;
 create trigger docs_touch before insert or update on public.docs for each row execute function public.touch();
 
 create or replace function public.is_staff() returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.staff where lower(email) = lower(auth.jwt() ->> 'email')) $$;
+  select exists (select 1 from public.staff_key where hash = encode(sha256(convert_to(coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-equipe', ''), 'utf8')), 'hex')) $$;
 
 alter table public.docs enable row level security;
 alter table public.menu enable row level security;   -- sem política: só as funções abaixo leem
-alter table public.staff enable row level security;
+alter table public.staff_key enable row level security;
 drop policy if exists equipe on public.docs;
-create policy equipe on public.docs for all to authenticated using ((select public.is_staff())) with check ((select public.is_staff()));
+create policy equipe on public.docs for all to anon, authenticated using ((select public.is_staff())) with check ((select public.is_staff()));
 drop policy if exists publico on public.docs;
 create policy publico on public.docs for select to anon, authenticated using (col in ('rooms','items','users'));
-revoke all on public.docs, public.menu, public.staff from anon, authenticated;
-grant select on public.docs to anon;
-grant select, insert, update on public.docs to authenticated;
+revoke all on public.docs, public.menu, public.staff_key from anon, authenticated;
+grant select, insert, update on public.docs to anon, authenticated; -- gravar só passa pela política da equipe
 
 -- pedido do hóspede: confere tudo e usa o preço do banco, não o que veio do celular
 create or replace function public.place_order(p_id text, p jsonb) returns void language plpgsql security definer set search_path = '' as $$
