@@ -1,5 +1,5 @@
 // Abre mesmo sem internet. Com internet, busca sempre a versão mais nova.
-const CACHE = 'nautilus-16';
+const CACHE = 'nautilus-17';
 const FILES = ['./', 'index.html', 'config.js', 'plataforma.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('nautilus-') && x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));

@@ -36,6 +36,12 @@ insert into public.menu (id, name, price, opts) values
   ('esp','Espumante',135,null),
   ('tinto','Vinho tinto',135,null),
   ('branco','Vinho branco',135,null),
+  ('caifa','Caipirinha Papagalia',35,array['Limão','3 Limões','Maracujá, Manjericão e Rapadura']),
+  ('jorge','Jorge Amado',35,null),
+  ('basil','Basil Smash',35,null),
+  ('spritz','Spritz',35,array['Limoncello','Sabugueiro','Alkermes']),
+  ('negroni','Negroni',40,null),
+  ('boule','Boulevardier',40,null),
   ('sacole','Sacolé',12,null),
   ('cafe','Café da manhã',40,null)
 on conflict (id) do update set name = excluded.name, price = excluded.price, opts = excluded.opts;
