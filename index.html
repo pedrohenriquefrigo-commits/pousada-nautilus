@@ -177,7 +177,7 @@ select{width:100%;min-height:48px;font-size:16px;font-weight:400;background:var(
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 36px;margin:26px 0}
 .row{display:flex;width:100%;gap:12px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 2px;min-height:52px}
 .row>:first-child{flex:1}.row b{font-weight:600}.row .pr{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
-.qc{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}.qc h3,.gn,.gi{display:flex;justify-content:space-between;gap:12px}.qc h3{font-size:24px}.gn{margin-top:10px}.gi{padding:3px 0}.gi>:last-child,.qc h3 span{white-space:nowrap}.qc button{margin-top:10px}
+.qc{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}.qc h3,.gn,.gi{display:flex;justify-content:space-between;gap:12px}.qc h3{font-size:24px}.gn{margin-top:10px}.gi{padding:3px 0}.gi>:last-child,.qc h3 span{white-space:nowrap}.fx{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border-top:1px solid var(--line);padding:8px 0}.fx>span:first-child{flex:1 1 170px}.fx .act{margin:0;flex:none}.fx .act .go{flex:none}
 .barw{height:8px;border-radius:4px;background:var(--panel);margin-top:4px}.barw i{display:block;height:8px;border-radius:4px;background:var(--teal)}
 .warn{border:2px solid var(--rust);border-radius:10px;padding:12px;margin:12px 0}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
@@ -333,7 +333,7 @@ function drawBoard(){
 function drawDlg(){
   if(!dlg)return;
   $('dX').hidden=dlg==='idle';
-  if(/^(past|acc|close):/.test(dlg)){closeDlg();return}
+  if(/^(past|acc|close|fix):/.test(dlg)){closeDlg();return}
   if(dlg==='idle'){$('dT').textContent='Você ainda está aí?';$('dB').innerHTML='<p>O pedido será apagado em alguns segundos para a próxima pessoa começar.</p><button class="go big" id="stay">Continuar meu pedido</button>';return}
   const os=orders.filter(o=>at(o,dlg)&&(isOpen(o)||today(o.at))).sort((a,b)=>isOpen(b)-isOpen(a)||b.at-a.at);
   const t=os.filter(o=>o.status!=='cancelado'&&today(o.at)).reduce((s,o)=>s+sum(o),0);
@@ -347,14 +347,14 @@ const dt=t=>new Date(t).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit
 function report(os){
   const v=os.filter(o=>o.status!=='cancelado'),R={},I={},G={};
   const add=(m,i)=>{const k=i.id+'|'+(i.v||'')+'|'+i.price;m[k]??={name:lab(i),p:i.price,q:0,t:0};m[k].q+=i.q;m[k].t+=i.q*i.price};
-  for(const o of v){const x=R[o.room]??={room:o.room,label:o.label||rq(o.room),n:0,t:0,m:{},who:[],g:{}};x.n++;const pg=x.g[o.who||'']??={name:o.who||'',t:0,m:{}};pg.t+=sum(o);if(o.who&&!x.who.includes(o.who))x.who.push(o.who);x.t+=sum(o);if(o.group){const g=G[o.group]??={group:o.group,n:0,t:0,rooms:new Set()};g.n++;g.t+=sum(o);g.rooms.add(x.label)}for(const i of o.items){add(x.m,i);add(pg.m,i);const k=i.id+'|'+(i.v||'');I[k]??={name:lab(i),q:0,t:0};I[k].q+=i.q;I[k].t+=i.q*i.price}}
+  for(const o of v){const x=R[o.room]??={room:o.room,label:o.label||rq(o.room),n:0,t:0,m:{},who:[],g:{}};x.n++;if(!o.cl)x.ed=1;const pg=x.g[o.who||'']??={name:o.who||'',t:0,m:{}};pg.t+=sum(o);if(o.who&&!x.who.includes(o.who))x.who.push(o.who);x.t+=sum(o);if(o.group){const g=G[o.group]??={group:o.group,n:0,t:0,rooms:new Set()};g.n++;g.t+=sum(o);g.rooms.add(x.label)}for(const i of o.items){add(x.m,i);add(pg.m,i);const k=i.id+'|'+(i.v||'');I[k]??={name:lab(i),q:0,t:0};I[k].q+=i.q;I[k].t+=i.q*i.price}}
   const ts=v.map(o=>o.at);
   return{bol:v.filter(o=>o.src==='boleta').length,qs:Object.keys(R).filter(k=>k!=='999').length,ps:new Set(v.filter(o=>o.who).map(o=>o.room+'|'+norm(o.who))).size,un:v.reduce((s,o)=>s+units(o),0),sem:R[999]?.n||0,n:v.length,t:v.reduce((s,o)=>s+sum(o),0),cx:os.length-v.length,open:v.filter(isOpen).length,from:Math.min(...ts),to:Math.max(...ts),
     rooms:Object.values(R).sort((a,b)=>ROOMS.indexOf(a.room)-ROOMS.indexOf(b.room)).map(x=>({...x,items:Object.values(x.m),guests:Object.values(x.g).map(g=>({...g,items:Object.values(g.m)}))})),groups:Object.values(G).sort((a,b)=>a.group-b.group).map(g=>({...g,rooms:[...g.rooms]})),items:Object.values(I).sort((a,b)=>b.t-a.t)}}
 const pl=(n,a,b)=>n+' '+(n===1?a:b);
 const lines=l=>l.map(i=>`<div class="row"><span><b>${i.q}×</b> ${esc(i.name)}</span><span class="pr">${money(i.t)}</span></div>`).join('');
 function repHtml(R,link){const mx=Math.max(...R.items.map(i=>i.t),1);
-  return `<div class="cols"><section><h2>Por quarto</h2>${R.rooms.map(x=>`<article class="qc"><h3>${esc(x.label)}<span>${money(x.t)}</span></h3>${x.guests.map(g=>`<p class="gn"><b>${esc(g.name||'Nome não informado')}</b>${x.guests.length>1?`<span>${money(g.t)}</span>`:''}</p>${g.items.map(i=>`<div class="gi"><span>${i.q}× ${esc(i.name)}<span class="soft"> · ${money(i.p)} cada</span></span><span>${money(i.t)}</span></div>`).join('')}`).join('')}${link?`<button data-acc="${x.room}">Ver conta</button>`:''}</article>`).join('')}${R.groups.length?`<h2 style="margin-top:26px">Por grupo</h2><p class="soft">Os mesmos pedidos, somados por grupo.</p>${R.groups.map(g=>{const b=`<span><b>Grupo ${g.group}</b><br><span class="soft">${esc(g.rooms.join(', '))} · ${pl(g.n,'pedido','pedidos')}</span></span><span class="pr">${money(g.t)}</span>`;return link?`<button class="row" data-acc="${1000+g.group}">${b}</button>`:`<div class="row">${b}</div>`}).join('')}`:''}</section>
+  return `<div class="cols"><section><h2>Por quarto</h2>${R.rooms.map(x=>`<article class="qc"><h3>${esc(x.label)}<span>${money(x.t)}</span></h3>${x.guests.map(g=>`<p class="gn"><b>${esc(g.name||'Nome não informado')}</b>${x.guests.length>1?`<span>${money(g.t)}</span>`:''}</p>${g.items.map(i=>`<div class="gi"><span>${i.q}× ${esc(i.name)}<span class="soft"> · ${money(i.p)} cada</span></span><span>${money(i.t)}</span></div>`).join('')}`).join('')}${link?`<div class="act"><button data-acc="${x.room}">Ver conta</button>${x.ed?`<button data-fix="${x.room}">Editar</button>`:''}</div>`:''}</article>`).join('')}${R.groups.length?`<h2 style="margin-top:26px">Por grupo</h2><p class="soft">Os mesmos pedidos, somados por grupo.</p>${R.groups.map(g=>{const b=`<span><b>Grupo ${g.group}</b><br><span class="soft">${esc(g.rooms.join(', '))} · ${pl(g.n,'pedido','pedidos')}</span></span><span class="pr">${money(g.t)}</span>`;return link?`<button class="row" data-acc="${1000+g.group}">${b}</button>`:`<div class="row">${b}</div>`}).join('')}`:''}</section>
   <section><h2>Por item</h2>${R.items.map(i=>`<div class="row"><span><b>${i.q}×</b> ${esc(i.name)}<div class="barw"><i style="width:${(i.t/mx*100).toFixed(1)}%"></i></div></span><span class="pr">${money(i.t)}</span></div>`).join('')}</section></div>`}
 // período do filtro: datas inteiras, no horário do aparelho
 const day0=(t,n=0)=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n).getTime()};
@@ -395,12 +395,25 @@ function drawClose(){
   const cs=closings.filter(c=>c.orders.some(o=>inF(unpack(o)))).sort((x,y)=>y.at-x.at);
   $('past').innerHTML=cs.length?cs.map(c=>{const r=report(c.orders.map(unpack));return `<button class="row" data-past="${esc(c.id)}"><span><b>${esc(scope(c))}</b> · fechado em ${dt(c.at)}<br><span class="soft">${pl(r.n,'pedido','pedidos')} · ver detalhes</span></span><span class="pr">${money(r.t)}</span></button>`}).join(''):'<p class="soft" style="margin-top:8px">Nenhum fechamento com esses filtros.</p>';
 }
+const sg=i=>[i.id,i.v||'',i.q,i.price].join('|'); // confere se o item ainda é o mesmo antes de mexer
+function fixItem(d){const n=+d.n,kx='x'+d.o+':'+n;clearTimeout(at0);
+  if(d.x==='ask'){armed=kx;drawDlg();at0=setTimeout(()=>{if(armed===kx){armed='';drawDlg()}},8000);return}
+  armed='';if(d.x==='no'){drawDlg();return}
+  act(d.o,async o=>{const i=o.items[n];if(!i||sg(i)!==d.sg){drawDlg();toast('Este pedido mudou em outra tela. Confira de novo.');return}
+    const items=d.x==='less'&&i.q>1?o.items.map((x,k)=>k===n?{...x,q:x.q-1}:x):o.items.filter((x,k)=>k!==n);
+    if(items.length?await put(o,{items}):await save('orders',o.id,null))toast(d.x==='less'?'Tirei 1 de '+lab(i)+'.':'Excluído: '+lab(i)+'.');
+    drawDlg()})}
 function closeDlg(){ // conteúdo dos diálogos de fechamento
   const[k,a]=dlg.split(':');
   if(k==='past'){const c=closings.find(x=>x.id===a);if(!c){closeD();return}const R=report(c.orders.map(unpack));
     $('dT').textContent=scope(c)+' · '+dt(c.at);
     $('dB').innerHTML=`<p class="tot"><span>Total</span><span>${money(R.t)}</span></p>${R.n?repHtml(R):'<p>Só havia pedidos cancelados.</p>'}<div class="act"><button data-copy="${esc(a)}">Copiar resumo</button>${armed===a?`<button class="go" data-undo="${esc(a)}">Confirmar: voltar para “Falta fechar”</button>`:`<button data-undo="${esc(a)}">Desfazer fechamento</button>`}</div>`;return}
   const rm=+a;
+  if(k==='fix'){const os=pick().filter(o=>at(o,rm)&&o.status!=='cancelado').sort((x,y)=>x.at-y.at);if(!os.length){closeD();return}
+    const op=os.filter(o=>!o.cl),cl=os.length-op.length;
+    $('dT').textContent='Editar · '+rq(rm);
+    $('dB').innerHTML=`<p class="soft">Pedidos de ${perLab()}. Tire um item errado ou diminua a quantidade.</p>`+op.map(o=>`<h3 style="margin-top:16px">${dt(o.at)}${o.group?' · Grupo '+o.group:''} <span class="soft" style="font:400 15px 'Source Sans 3',sans-serif">${esc(o.who||'')}</span></h3>${o.items.map((i,n)=>{const kx='x'+o.id+':'+n,b=(x,t,c='')=>`<button class="${c}" data-x="${x}" data-o="${esc(o.id)}" data-n="${n}" data-sg="${esc(sg(i))}" aria-label="${t}: ${esc(lab(i))}">${t}</button>`;
+      return `<div class="fx"><span><b>${i.q}×</b> ${esc(lab(i))}<br><span class="soft">${money(i.q*i.price)}</span></span><span class="act">${armed===kx?b('del','Confirmar','go')+b('no','Não'):(i.q>1?b('less','Tirar 1'):'')+b('ask','Excluir')}</span></div>`}).join('')}`).join('')+`<p class="tot"><span>Total</span><span>${money(report(op).t)}</span></p>${cl?`<p class="soft">${pl(cl,'pedido já fechado não aparece','pedidos já fechados não aparecem')} aqui. Para mudar, desfaça o fechamento antes.</p>`:''}`;return}
   if(k==='acc'){const os=pick().filter(o=>at(o,rm)),R=report(os),op=os.filter(o=>!o.cl),O=report(op);if(!os.length){closeD();return}
     $('dT').textContent='Conta · '+rq(rm);
     $('dB').innerHTML=`<p class="soft">Pedidos de ${perLab()}</p>`+os.sort((x,y)=>x.at-y.at).map(o=>`<h3 style="margin-top:14px">${dt(o.at)} <span class="soft" style="font:400 15px 'Source Sans 3',sans-serif">${o.status==='cancelado'?'cancelado':o.cl?'já fechado':'falta fechar'}</span></h3>${o.group||rm>1000?`<p>${esc(where(o))}</p>`:''}${o.who?`<p>Pedido por <b>${esc(o.who)}</b></p>`:''}${o.status==='cancelado'?'':lines(o.items.map(i=>({name:lab(i),q:i.q,t:i.q*i.price})))}`).join('')+`<p class="tot"><span>Total</span><span>${money(R.t)}</span></p>${op.length?`<button class="go big" data-close="${rm}">Fechar a conta · ${money(O.t)}</button>`:'<p class="soft">Esta conta já foi fechada.</p>'}`;return}
@@ -724,6 +737,8 @@ document.addEventListener('click',e=>{
   else if(d.deluser){const u=people().find(x=>x.id===d.deluser);b.blur();if(u)save('users',u.id,/^u[1-4]$/.test(u.id)?{name:u.name,off:true}:null).then(k=>{if(k)toast(u.name+' saiu da lista. Os pedidos continuam guardados.')})}
   else if(d.per){per=d.per;drawClose()}
   else if(d.kind){kind=d.kind;drawClose()}
+  else if(d.x)fixItem(d);
+  else if(d.fix)openD('fix:'+d.fix);
   else if(d.acc)openD('acc:'+d.acc);
   else if(d.close)openD('close:'+d.close);
   else if(d.closeok)doClose(+d.closeok);
