@@ -101,7 +101,7 @@ header svg{width:36px;height:36px}header h1{font-size:19px}header>div{column-gap
 <form id="whoF" hidden autocomplete="off"><label for="nm">Nome e sobrenome</label><input id="nm" maxlength="40" autocapitalize="words" enterkeyhint="go"><button class="go">Entrar</button></form></div>
 <p id="ro" hidden>Seu acesso é só para ver. Peça à pousada a permissão para fazer pedidos.</p>
 <button class="q" id="staff" hidden>Equipe</button></div>
-<div class="full" id="feito" hidden><p id="doneN"></p><div id="code"></div><p id="doneT"></p><button class="go" id="again">Concluir</button></div>
+<div class="full" id="feito" hidden><p id="doneN"></p><div id="code"></div><p id="doneT"></p><p id="doneW" hidden>Você está sem internet. O pedido ficou guardado neste aparelho e será enviado sozinho quando a conexão voltar. Deixe esta página aberta ou avise a equipe.</p><button class="go" id="again">Concluir</button></div>
 <div class="wrap" id="pedido" hidden>
 <ol id="steps" aria-label="Etapas do pedido"></ol>
 <section id="say"><button class="go" id="mic" aria-label="Falar o pedido"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -269,7 +269,7 @@ async function save(col,id,data){
     else if(col==='users'){users=users.filter(u=>u.id!==id);if(data)users.push({...data,id})}
     else if(col==='rooms')names={...names,[id]:data};else cfg={...cfg,[id]:data};
     drawAll();return true}
-  try{const d=db.doc(col+'/'+id);await(data?d.set(data):d.delete());return true}
+  try{const d=db.doc(col+'/'+id);const k=await(data?d.set(data):d.delete());return k==='fila'?k:true}
   catch(e){toast(e?.code==='invalid_argument'?'Este acesso não tem permissão para gravar.':'Não foi possível salvar. Confira a conexão e tente de novo.');return false}
 }
 const put=(o,ch)=>{const{id,...d}=o;return save('orders',id,{...d,...ch})};
@@ -604,8 +604,8 @@ async function send(){
   else good=await save('orders',newId(),{code,who:me,room,group,items,note:nt,status:'novo',at:Date.now()});
   busy=false;if(!good){drawCart();return}
   if(ed){home();show('painel');toast('Pedido alterado: '+n+'.');return}
-  const u=units({items});$('code').textContent=code;$('doneN').textContent=(me&&me!=='Equipe'?first(me)+', seu pedido foi enviado':'Pedido enviado')+'. O código é';$('doneT').textContent=`${n} · ${u} ${u===1?'item':'itens'} · ${money(sum({items}))}`;
-  reset();doneAt=Date.now();show('feito');
+  const u=units({items});$('code').textContent=code;$('doneN').textContent=(me&&me!=='Equipe'?first(me)+', seu pedido foi ':'Pedido ')+(good==='fila'?'guardado':'enviado')+'. O código é';$('doneT').textContent=`${n} · ${u} ${u===1?'item':'itens'} · ${money(sum({items}))}`;
+  $('doneW').hidden=good!=='fila';reset();doneAt=Date.now()+(good==='fila'?10000:0);show('feito');
 }
 
 // ---------- entender o pedido falado ----------
@@ -706,6 +706,7 @@ const fala=m=>{$('hint').textContent=m;toast(m)};
 $('mic').onclick=()=>{
   if(micOn){stopMic(false);return}
   if(!dic){fala(SEM);return}
+  if(navigator.onLine===false){fala('Sem internet a voz não funciona. Marque os itens no cardápio ou escreva.');return}
   heard='';micOn=true;$('hint').textContent='Abrindo o microfone…';
   dic.start({language:'pt-BR'}).catch(e=>{micOn=false;const c=e?.code;if(c==='stopped')return;
     if(c==='unavailable')dic=null;fala(c==='unavailable'?SEM:c==='not_granted'?NEG:FALHA)})};
@@ -729,7 +730,7 @@ document.addEventListener('click',e=>{
   else if(d.step)go(+d.step);
   else if(b.id==='stay')closeD();
   else if(d.ans!==undefined){const a=asks[+d.ans];if(!a)return;asks.splice(+d.ans,1);if(d.key)cart[d.key]=Math.min((cart[d.key]||0)+a.q,99);drawMenu();drawCart()}
-  else if(d.mine){const x=+d.mine;if(x>1000){group=x-1000;room=0;go(1);return}room=x;if(asks.length||Object.keys(cart).length)go(3);else{go(2);if(dic&&!micOn)$('mic').click()}}
+  else if(d.mine){const x=+d.mine;if(x>1000){group=x-1000;room=0;go(1);return}room=x;if(asks.length||Object.keys(cart).length)go(3);else{go(2);if(dic&&!micOn&&navigator.onLine!==false)$('mic').click()}}
   else if(d.cat){cat=+d.cat;drawMenu()}
   else if(d.k){const q=(cart[d.k]||0)+ +d.d;if(q>0)cart[d.k]=Math.min(q,99);else delete cart[d.k];const inMenu=$('menu').contains(b);drawMenu();drawCart();if(dlg)drawDlg();
     if(inMenu)(document.querySelector(`#menu [data-k="${d.k}"][data-d="${d.d}"]`)||document.querySelector(`#menu [data-k="${d.k}"]`))?.focus({preventScroll:true})}

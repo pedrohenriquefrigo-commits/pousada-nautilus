@@ -27,6 +27,8 @@ O reconhecimento de voz usa o serviço do navegador e precisa de internet. O car
 
 O hóspede só consegue ver o cardápio e enviar pedidos. O painel, as boletas e o fechamento exigem o link da equipe. Os preços são conferidos no banco.
 
+**Sem internet:** quem já abriu o app uma vez consegue abrir e pedir. O pedido fica guardado no aparelho e é enviado sozinho quando a conexão volta, com o horário original e sem duplicar. A página precisa estar aberta (ou ser reaberta) para enviar. Montar, excluir e fechar contas exigem conexão.
+
 Com `config.js` vazio, os pedidos ficam só no próprio aparelho.
 
 Em **Equipe > Fechamento**, filtre por data, acomodação, quarto ou grupo e veja o total por quarto e por item. **Fechar período** fecha só os pedidos que passam nos filtros. Os pedidos fechados continuam guardados e aparecem no filtro.

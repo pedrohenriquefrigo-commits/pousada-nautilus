@@ -97,7 +97,70 @@
     const api = raw;
     const rpc = (f, body = {}) => api('/rest/v1/rpc/' + f, { method: 'POST', body });
     const ALL = ['orders', 'closings', 'rooms', 'items', 'users'];
-    const pend = new Map(); let since = '1970-01-01T00:00:00Z', timer = 0, run = null;
+    const pend = new Map(); let since = '1970-01-01T00:00:00Z', timer = 0, run = null, veio = false;
+    // ---------- sem internet: fila de envio ----------
+    // cada pedido novo entra na fila antes de ser enviado; o código (id) é único, então reenviar não duplica
+    const FK = 'nautilus-fila', BK = 'nautilus-base'; let memFila = [], rede = true;
+    const fila = () => { try { return JSON.parse(localStorage.getItem(FK)) || []; } catch { return memFila; } };
+    const setFila = l => { memFila = l; try { localStorage.setItem(FK, JSON.stringify(l)); } catch {} aviso(); };
+    const tira = x => setFila(fila().filter(y => y.id !== x.id));
+    const manda = async x => {
+      if (x.c === 'users' && !ses) await rpc('add_user', { p_id: x.id, p_name: x.d.name });
+      else if (!ses) await rpc('place_order', { p_id: x.id, p: x.d });
+      else await api('/rest/v1/docs?on_conflict=col,id', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: { col: x.c, id: x.id, data: x.d } });
+    };
+    // definitivo = o banco recusou o conteúdo; o resto tenta de novo depois
+    const definitivo = e => e.status === 400 && !/muitos pedidos/.test(e.message || '');
+    let enviando = null;
+    const esvazia = () => enviando ||= (async () => {
+      let n = 0;
+      for (const x of fila()) {
+        if (x.erro) continue;
+        try { await manda(x); tira(x); if (x.c === 'orders') n++; rede = true; }
+        catch (e) {
+          if (definitivo(e)) { x.c === 'users' ? tira(x) : setFila(fila().map(y => y.id === x.id ? { ...y, erro: (e.message || 'recusado').split('\n')[0].replace(/^ERROR:\s*/, '') } : y)); continue; }
+          rede = false; break;
+        }
+      }
+      aviso(n);
+    })().finally(() => { enviando = null; });
+    let some = 0;
+    const aviso = (n = 0) => {
+      const el = document.getElementById('rede'); if (!el) return;
+      const l = fila().filter(x => x.c === 'orders'), ruim = l.filter(x => x.erro), p = l.length - ruim.length;
+      const q = k => k === 1 ? '1 pedido' : k + ' pedidos';
+      const t = [];
+      if (!rede) t.push('Sem conexão.' + (!loaded ? ' O primeiro acesso precisa de internet.' : ses ? ' O painel pode estar desatualizado.' : ' Você pode pedir normalmente.'));
+      if (p) t.push(q(p) + (p === 1 ? ' guardado' : ' guardados') + ' neste aparelho, à espera de envio. Não feche a página.');
+      if (n && !p) { t.push(q(n) + (n === 1 ? ' que estava guardado foi enviado.' : ' que estavam guardados foram enviados.')); some = Date.now() + 8000; setTimeout(aviso, 8200); }
+      if (!t.length && !ruim.length && Date.now() < some) return;
+      el.textContent = t.join(' ');
+      for (const x of ruim) {
+        const d = document.createElement('div'), b = document.createElement('button');
+        d.style.cssText = 'margin-top:6px;font-weight:600'; b.style.marginLeft = '10px'; b.type = 'button'; b.textContent = 'Entendi';
+        d.textContent = 'O pedido ' + (x.d.code || '') + ' não foi aceito (' + x.erro + '). Avise a equipe.'; b.onclick = () => tira(x); d.append(b); el.append(d);
+      }
+      el.hidden = !el.childNodes.length;
+    };
+    addEventListener('DOMContentLoaded', () => {
+      const el = document.createElement('div'); el.id = 'rede'; el.hidden = true; el.setAttribute('role', 'status');
+      el.style.cssText = 'background:var(--rust);color:#fff;padding:10px 16px;text-align:center;font-weight:600';
+      document.getElementById('msg').after(el); aviso();
+    });
+    addEventListener('online', () => { rede = true; esvazia().then(tick); });
+    addEventListener('offline', () => { rede = false; aviso(); });
+    // cardápio, preços e usuários ficam guardados, para o app abrir sem internet
+    try { const g = JSON.parse(localStorage.getItem(BK)); if (g) { cache = { orders: {}, closings: {}, ...g }; loaded = true; } } catch {}
+    const guarda = () => { try { localStorage.setItem(BK, JSON.stringify({ rooms: cache.rooms || {}, items: cache.items || {}, users: cache.users || {} })); } catch {} };
+    const junta = () => { for (const x of fila()) if (!x.erro) (cache[x.c] ||= {})[x.id] ||= x.d; };
+    junta();
+    const novo = async (c, id, d) => {
+      const x = { c, id, d }; setFila([...fila(), x]);
+      if (navigator.onLine === false) { rede = false; aviso(); return 'fila'; }
+      const envio = manda(x).then(() => { tira(x); rede = true; return ''; }, e => { if (definitivo(e)) { tira(x); throw e; } rede = false; aviso(); return 'fila'; });
+      // internet lenta: depois de 7 s a pessoa é liberada e o envio segue por trás
+      return Promise.race([envio, new Promise(ok => setTimeout(ok, 7000, 'fila'))]);
+    };
     let conferido = false;
     const pull = async () => {
       if (ses && !conferido) {
@@ -117,7 +180,7 @@
           }
           if (l.length < 1000) break;
         }
-        since = max; const first = !loaded; loaded = true;
+        since = max; const first = !veio; loaded = veio = true;
         for (const c of ALL) if (first || seen.has(c)) { if (next[c]) cache[c] = next[c]; fire(c); }
       } else {
         const [l, codes] = await Promise.all([api('/rest/v1/docs?select=col,id,data&col=in.(rooms,items,users)&data=not.is.null&limit=1000'), rpc('codes_today')]);
@@ -125,24 +188,24 @@
         for (const x of l) n[x.col][x.id] = x.data;
         // o hóspede não recebe os pedidos dos outros, só os códigos já usados hoje
         for (const c of codes || []) n.orders['c' + c] = { code: c, at: Date.now(), status: 'entregue', items: [], room: 999 };
-        const old = cache, first = !loaded; cache = n; loaded = true;
+        const old = cache, first = !veio; cache = n; junta(); loaded = veio = true;
         for (const c of ALL) if (first || JSON.stringify(Object.keys(old[c] || {})) !== JSON.stringify(Object.keys(n[c])) || JSON.stringify(old[c]) !== JSON.stringify(n[c]) && c !== 'orders') fire(c);
       }
     };
-    const tick = () => { clearTimeout(timer); run ||= pull().catch(() => {}).finally(() => { run = null; timer = setTimeout(tick, document.hidden ? 60000 : ses ? 4000 : 20000); }); return run; };
+    const tick = () => { clearTimeout(timer); run ||= esvazia().then(pull).then(() => { rede = true; guarda(); aviso(); }, e => { if (e?.code === 'unavailable') { rede = false; aviso(); } }).finally(() => { run = null; timer = setTimeout(tick, document.hidden ? 60000 : ses ? 4000 : 20000); }); return run; };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
     const put = async (c, id, d) => {
-      const k = c + '/' + id;
-      if (!ses) {
-        if (d && c === 'orders') await rpc('place_order', { p_id: id, p: d });
-        else if (d && c === 'users') await rpc('add_user', { p_id: id, p_name: d.name });
-        else throw { code: 'invalid_argument' };
-      } else {
+      const k = c + '/' + id; let res;
+      if (d && (c === 'orders' || c === 'users') && !read(c)[id]) res = await novo(c, id, d);
+      else if (!ses) throw { code: 'invalid_argument' };
+      else {
+        if (fila().some(x => x.id === id && !x.erro)) await esvazia();
         pend.set(k, (pend.get(k) || 0) + 1);
         try { await api('/rest/v1/docs?on_conflict=col,id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { col: c, id, data: d } }); }
         finally { const n = pend.get(k) - 1; n ? pend.set(k, n) : pend.delete(k); }
       }
       const a = { ...read(c) }; if (d) a[id] = d; else delete a[id]; write(c, a);
+      return res;
     };
     db = { collection: c => query(c), doc: p => { const [c, id] = p.split('/'); return { set: d => put(c, id, d), delete: () => put(c, id, null) }; } };
     tick();
@@ -173,6 +236,22 @@
         } catch { $('lgM').textContent = 'Sem conexão. Tente de novo.'; }
       };
     });
+  }
+  // ---------- instalar como app ----------
+  const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (!instalado) {
+    let convite = null;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'instalar'; btn.className = 'q'; btn.textContent = 'Instalar app'; btn.hidden = !ios;
+    btn.onclick = async () => {
+      if (convite) { const c = convite; convite = null; c.prompt(); const r = await c.userChoice.catch(() => null); btn.hidden = r?.outcome === 'accepted'; return; }
+      const d = document.createElement('dialog');
+      d.innerHTML = '<div class="dh"><h2>Instalar no iPhone ou iPad</h2><button type="button">Voltar</button></div><ol style="font-size:18px;line-height:1.7;padding-left:22px"><li>Abra esta página no Safari.</li><li>Toque em Compartilhar.</li><li>Toque em “Adicionar à Tela de Início”.</li><li>Abra o app pelo ícone uma vez, com internet.</li></ol><p class="soft">Se a voz não funcionar pelo ícone, use os botões do cardápio ou abra pelo Safari.</p>';
+      d.querySelector('button').onclick = () => d.close(); d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+    };
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; btn.hidden = false; });
+    addEventListener('appinstalled', () => { btn.hidden = true; });
+    addEventListener('DOMContentLoaded', () => document.getElementById('who').after(btn));
   }
   const user = ON ? { isOwner: async () => !!ses, can: async () => null } : null;
   window.claude = { use: async n => (n === 'user' ? user : n === 'db' ? db : n === 'dictation' ? dictation : null) };

@@ -66,12 +66,15 @@ grant select, insert, update on public.docs to anon, authenticated; -- gravar s�
 
 -- pedido do hóspede: confere tudo e usa o preço do banco, não o que veio do celular
 create or replace function public.place_order(p_id text, p jsonb) returns void language plpgsql security definer set search_path = '' as $$
-declare it jsonb; out jsonb := '[]'; m public.menu; o jsonb; q int; v text; rm int; gr int;
+declare it jsonb; out jsonb := '[]'; m public.menu; o jsonb; q int; v text; rm int; gr int; agora numeric := floor(extract(epoch from clock_timestamp()) * 1000); hr numeric;
 begin
   if exists (select 1 from public.docs where col = 'orders' and id = p_id) then return; end if;  -- reenvio do mesmo pedido
   if (select count(*) from public.docs where col = 'orders' and updated_at > now() - interval '1 minute') >= 60 then raise exception 'muitos pedidos agora'; end if;
   rm := (p ->> 'room')::int; gr := coalesce((p ->> 'group')::int, 0);
   if rm is null or not (rm between 3 and 6 or rm between 8 and 25 or rm in (101,102,701,702,901,902,903,904)) or gr not between 0 and 80 then raise exception 'quarto invalido'; end if;
+  -- pedido feito sem internet chega depois: vale o horário do aparelho, se for dos últimos 3 dias
+  hr := case when jsonb_typeof(p -> 'at') = 'number' then floor((p ->> 'at')::numeric) end;
+  if hr is null or hr < agora - 259200000 or hr > agora then hr := agora; end if;
   if coalesce(p ->> 'code','') !~ '^[A-Z][0-9]{2}$' then raise exception 'codigo invalido'; end if;
   if jsonb_typeof(p -> 'items') is distinct from 'array' or jsonb_array_length(p -> 'items') not between 1 and 60 then raise exception 'itens invalidos'; end if;
   for it in select * from jsonb_array_elements(p -> 'items') loop
@@ -86,7 +89,7 @@ begin
     o := null;
   end loop;
   insert into public.docs (col, id, data) values ('orders', p_id, jsonb_build_object('code', p ->> 'code', 'who', left(coalesce(p ->> 'who',''), 60),
-    'room', rm, 'group', gr, 'items', out, 'note', left(coalesce(p ->> 'note',''), 400), 'status', 'novo', 'at', floor(extract(epoch from clock_timestamp()) * 1000)));
+    'room', rm, 'group', gr, 'items', out, 'note', left(coalesce(p ->> 'note',''), 400), 'status', 'novo', 'at', hr));
 end $$;
 
 create or replace function public.add_user(p_id text, p_name text) returns void language plpgsql security definer set search_path = '' as $$
