@@ -309,13 +309,13 @@ function review(){
   <p class="tot"><span>Total</span><span>${money(sum({items:it}))}</span></p>`}
 const card=(o,withRoom)=>{
   const st=o.status,a=(act,txt,cls='')=>`<button class="${cls}" data-o="${esc(o.id)}" data-a="${act}">${txt}</button>`;
-  const del=armed===o.id?a('cancel','Confirmar cancelamento','go'):a('arm','Cancelar pedido');
+  const del=armed===o.id?a('del','Confirmar exclusão','go')+a('disarm','Não excluir'):a('arm','Excluir'),bol=o.src==='boleta';
   return `<article class="ord"><h3>${withRoom?esc(where(o))+(o.code?' · '+esc(o.code):''):(o.code?esc(o.code)+' · ':'')+{novo:'Para montar',montado:'Montado',entregue:'Entregue',cancelado:'Cancelado'}[st]}<span class="${st==='novo'&&Date.now()-o.at>18e5?'late':''}">${withRoom&&st==='montado'?'Montado · ':''}${hour(o.at)}${isOpen(o)?' · '+ago(o.at):''}</span></h3>
   ${!withRoom&&o.group?`<p style="margin:4px 0"><b>${esc(where(o))}</b></p>`:''}
   ${o.who?`<p style="margin:4px 0">Pedido por <b>${esc(o.who)}</b></p>`:''}
   ${o.note?`<p class="nt"><b>Obs.:</b> ${esc(o.note)}</p>`:''}
   ${(o.items||[]).map((i,n)=>st==='novo'?`<button class="ck" role="checkbox" aria-checked="${!!i.ok}" data-o="${esc(o.id)}" data-i="${n}"><i>${i.ok?'✓':''}</i><span><b>${esc(i.q)}×</b> ${esc(lab(i))}</span></button>`:`<div class="r"><span><b>${esc(i.q)}×</b> ${esc(lab(i))}</span></div>`).join('')}
-  ${o.src==='boleta'?'<p class="soft">Boleta de papel</p>':''}<div class="act" ${o.src==='boleta'?'hidden':''}>${st==='novo'?a('montado','Marcar montado','ok'):st==='montado'?a('entregue','Marcar entregue','ok')+a('novo','Voltar para montar'):st==='entregue'?a('montado','Desfazer entrega'):''}${withRoom?'':(st==='novo'?a('edit','Editar'):'')+(isOpen(o)?del:'')}</div>
+  ${o.src==='boleta'?'<p class="soft">Boleta de papel</p>':''}<div class="act">${bol?'':st==='novo'?a('montado','Marcar montado','ok'):st==='montado'?a('entregue','Marcar entregue','ok')+a('novo','Voltar para montar'):st==='entregue'?a('montado','Desfazer entrega'):''}${st==='novo'?a('edit','Editar'):''}${del}</div>
   ${withRoom?'':`<p class="soft" style="margin-top:8px">Total ${money(sum(o))}</p>`}</article>`};
 const roomBtns=()=>alas(r=>{
   const os=orders.filter(o=>at(o,r)&&isOpen(o)),nv=os.filter(o=>o.status==='novo'),s=nv.length?'novo':os.length?'montado':'none';
@@ -702,7 +702,7 @@ $('sayF').onsubmit=e=>{e.preventDefault();const t=$('said').value;$('said').blur
     $('sayT').textContent=on?'Pode falar…':TIT[step]||'';if(on)$('hint').textContent='Paro de ouvir quando você terminar.';
     if(state==='idle'&&micOn){micOn=false;clearTimeout(quiet);const t=heard.trim()||$('said').value.trim();heard='';if(t)understand(t);else if(reason==='not_granted')fala(NEG);else if(reason==='upstream_error')fala(FALHA);else{hintIdle();if(view==='pedido')fala('Não ouvi nada. Toque no microfone e fale.')}}})})();
 
-const lock=new Set();
+let at0=0;const lock=new Set();
 async function act(id,fn){if(lock.has(id))return;const o=orders.find(x=>x.id===id);if(!o)return;lock.add(id);try{await fn(o)}finally{lock.delete(id)}}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -730,7 +730,9 @@ document.addEventListener('click',e=>{
   else if(d.past)openD('past:'+d.past);
   else if(d.copy)copy(d.copy);
   else if(d.undo){if(armed===d.undo)undo(d.undo);else{armed=d.undo;drawDlg()}}
-  else if(d.a==='arm'){armed=d.o;drawDlg()}
+  else if(d.a==='arm'||d.a==='disarm'){clearTimeout(at0);armed=d.a==='arm'?d.o:'';drawBoard();drawDlg();
+    if(armed)at0=setTimeout(()=>{if(armed===d.o){armed='';drawBoard();drawDlg()}},8000)}
+  else if(d.a==='del')act(d.o,async o=>{clearTimeout(at0);armed='';if(await save('orders',o.id,null))toast('Excluído: '+where(o)+(o.code?' · '+o.code:'')+'.');else{drawBoard();drawDlg()}});
   else if(d.a==='edit'){const o=orders.find(x=>x.id===d.o);if(!o)return;closeD();reset();step=o.room===999?1:2;editing=o;me=o.who||'';code=o.code||'';room=o.room===999?0:o.room;group=o.group||0;cart=Object.fromEntries(o.items.filter(i=>ITEMS[i.id]).map(i=>[i.id+'|'+(i.v||''),i.q]));note=o.note||'';hintIdle();drawMenu();show('pedido')}
   else if(d.a)act(d.o,async o=>{const s=d.a==='cancel'?'cancelado':d.a,ch={status:s};
     if(s==='montado'&&o.status==='novo'){ch.readyAt=Date.now();ch.items=o.items.map(i=>({...i,ok:true}))}
